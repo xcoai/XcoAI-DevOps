@@ -66,7 +66,7 @@ docker compose -f docker-compose-web.yml up -d
 
 | Compose 文件 | 服务 | 宿主机端口 | 说明 |
 |---|---|---|---|
-| `docker-compose-data.yml` | `x-mysql`、`x-redis`、`x-es`、`x-etcd`、`x-minio`、`x-milvus` | 6306、6379、6200/6201、6779、6000/6001、6530/6091 | MySQL、Redis、Elasticsearch；etcd/MinIO/Milvus 需 `--profile rag` |
+| `docker-compose-data.yml` | `x-mysql`、`x-redis`、`x-es`、`x-etcd`、`x-minio`、`x-milvus` | 6306、6379、6200/6201、127.0.0.1:6779、6000/6001、6530、127.0.0.1:6091 | MySQL、Redis、Elasticsearch；etcd/MinIO/Milvus 需 `--profile rag` |
 | `docker-compose-termix.yml` | `x-termix`、`x-guacd` | 9980、9922 | 默认 SQLite，MySQL 可选 |
 | `docker-compose-ai.yml` | `x-new-api` | 9960 | new-api，通过 data stack 使用 MySQL 和 Redis |
 | `docker-compose-agentscope.yml` | `x-agentscope-*` | 9970 | AgentScope Service，内置 PostgreSQL 17 |

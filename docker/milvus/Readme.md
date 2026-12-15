@@ -2,7 +2,7 @@
 
 - 镜像：`milvusdb/milvus:v3.0.7`
 - 容器：`x-milvus`，初始化容器 `x-milvus-init`
-- 端口：宿主机 `6530` → 容器 `19530`（gRPC / SDK），宿主机 `6091` → 容器 `9091`（health / metrics）
+- 端口：宿主机 `6530` → 容器 `19530`（gRPC / SDK），宿主机 `127.0.0.1:6091` → 容器 `9091`（health / metrics，仅回环）
 - 网络：`net-data`
 - 数据：`milvus/data` → `/var/lib/milvus`
 - 运行模式：`standalone`
@@ -26,7 +26,7 @@
   ```
 - 修改 `MILVUS_ROOT_PASSWORD` 只影响首次初始化；已有数据卷请通过 SDK 的密码更新接口（pymilvus `MilvusClient.update_password`）轮换 root 密码，不要只改 `.env` 就期望生效。
 - 其他用户和权限通过 Milvus RBAC 管理；`MILVUS_ROOT_PASSWORD` 生产环境必须替换，禁止使用示例值。
-- `6091` health/metrics 当前未经 Nginx 对外，且未启用 admin auth；如需暴露，必须限制来源并考虑启用 `common.security.adminAuthEnabled`。
+- `6091` health/metrics 仅绑定宿主机回环地址，未通过 Nginx 对外，且未启用 admin auth；如需扩大访问范围，必须限制来源并考虑启用 `common.security.adminAuthEnabled`。
 
 ## 首次启动
 

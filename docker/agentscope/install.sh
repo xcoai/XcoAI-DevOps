@@ -54,13 +54,21 @@ get_env() {
 }
 
 put_env() {
-  local key="$1" value="$2" tmp
+  local key="$1" value="$2" tmp value_file
   tmp="$(mktemp "${ENV_FILE}.XXXXXX")"
-  awk -F= -v k="$key" -v v="$value" '
+  value_file="$(mktemp "${ENV_FILE}.value.XXXXXX")"
+  # 值写入 600 权限临时文件，由 awk 读取，避免密钥出现在进程命令行/environ
+  printf '%s\n' "$value" > "$value_file"
+  if ! awk -F= -v k="$key" -v vf="$value_file" '
+    BEGIN { getline v < vf; close(vf) }
     $1 == k { print k "=" v; found = 1; next }
     { print }
     END { if (!found) print k "=" v }
-  ' "$ENV_FILE" > "$tmp"
+  ' "$ENV_FILE" > "$tmp"; then
+    rm -f "$tmp" "$value_file"
+    return 1
+  fi
+  rm -f "$value_file"
   mv "$tmp" "$ENV_FILE"
   chmod 600 "$ENV_FILE"
 }

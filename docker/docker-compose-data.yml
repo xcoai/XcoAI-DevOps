@@ -107,7 +107,8 @@ services:
     profiles: ["rag"]
     image: quay.io/coreos/etcd:v3.5.25
     ports:
-      - "6779:2379"
+      # 仅宿主机本地调试；Milvus 通过 net-data 内部 x-etcd:2379 访问
+      - "127.0.0.1:6779:2379"
     environment:
       ETCD_AUTO_COMPACTION_MODE: revision
       ETCD_AUTO_COMPACTION_RETENTION: "1000"
@@ -138,6 +139,7 @@ services:
     profiles: ["rag"]
     image: milvusdb/minio:RELEASE.2024-12-18T13-15-44Z
     ports:
+      # Nginx 通过 host.docker.internal 访问，MinIO 自身启用认证；外部由防火墙限制
       - "6000:9000"
       - "6001:9001"
     environment:
@@ -199,8 +201,10 @@ services:
     profiles: ["rag"]
     image: *milvus-image
     ports:
+      # Nginx 通过 host.docker.internal 访问；Milvus 已启用认证
       - "6530:19530"
-      - "6091:9091"
+      # metrics/health 仅宿主机本地可访问
+      - "127.0.0.1:6091:9091"
     environment:
       ETCD_ENDPOINTS: x-etcd:2379
       MINIO_ADDRESS: x-minio:9000
@@ -214,6 +218,7 @@ services:
     volumes:
       - ${DOCKER_VOLUME_DIRECTORY:-.}/milvus/data:/var/lib/milvus
     security_opt:
+      # 官方 Milvus compose 要求；移除前需对当前镜像做回归测试
       - seccomp:unconfined
     command: ["milvus", "run", "standalone"]
     healthcheck:

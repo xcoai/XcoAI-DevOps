@@ -66,7 +66,7 @@ Certificates go under `nginx/ssl/<domain>/` as `fullchain.pem`, `privkey.pem`, a
 
 | Compose file | Services | Host ports | Notes |
 |---|---|---|---|
-| `docker-compose-data.yml` | `x-mysql`, `x-redis`, `x-es`, `x-etcd`, `x-minio`, `x-milvus` | 6306, 6379, 6200/6201, 6779, 6000/6001, 6530/6091 | MySQL, Redis, Elasticsearch; etcd/MinIO/Milvus require `--profile rag` |
+| `docker-compose-data.yml` | `x-mysql`, `x-redis`, `x-es`, `x-etcd`, `x-minio`, `x-milvus` | 6306, 6379, 6200/6201, 127.0.0.1:6779, 6000/6001, 6530, 127.0.0.1:6091 | MySQL, Redis, Elasticsearch; etcd/MinIO/Milvus require `--profile rag` |
 | `docker-compose-termix.yml` | `x-termix`, `x-guacd` | 9980, 9922 | SQLite by default; MySQL optional |
 | `docker-compose-ai.yml` | `x-new-api` | 9960 | new-api; MySQL and Redis via data stack |
 | `docker-compose-agentscope.yml` | `x-agentscope-*` | 9970 | AgentScope Service with PostgreSQL 17 |

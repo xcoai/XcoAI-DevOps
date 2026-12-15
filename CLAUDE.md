@@ -70,7 +70,7 @@ docker ps && docker logs --tail=100 x-nginx          # 健康状态 / 错误日�
 
 | Compose | 容器（宿主机端口 → 容器端口） | 网络 |
 |---|---|---|
-| `docker-compose-data.yml` | `x-mysql`（6306→3306）、`x-redis`（6379）、`x-es`（6200/6201→9200/9300）、`x-etcd`（6779→2379）、`x-minio`（6000/6001→9000/9001）、`x-milvus`（6530→19530、6091→9091） | `net-data` |
+| `docker-compose-data.yml` | `x-mysql`（6306→3306）、`x-redis`（6379）、`x-es`（6200/6201→9200/9300）、`x-etcd`（127.0.0.1:6779→2379）、`x-minio`（6000/6001→9000/9001）、`x-milvus`（6530→19530、127.0.0.1:6091→9091） | `net-data` |
 | `docker-compose-termix.yml` | `x-termix`（9980→8080）、`x-guacd`（9922→4822） | `net-termix` |
 | `docker-compose-ai.yml` | `x-new-api`（9960→3000） | `net-ai` |
 | `docker-compose-agentscope.yml` | `x-agentscope-gateway`（9970→8080）以及 control/data/scheduler/db 内部服务 | `net-agentscope` |
@@ -107,9 +107,9 @@ docker ps && docker logs --tail=100 x-nginx          # 健康状态 / 错误日�
 - **Elasticsearch 8.19.23**：数据卷挂到 `/usr/share/elasticsearch/data`（官方镜像默认数据目录）。因 9.x 存在 CVE-2026-51302 等漏洞，暂使用已修复的 8.19.x；当前数据目录为空，9.x 数据目录无法被 8.x 直接打开。Elasticsearch 8.x 不允许 root 启动，容器使用镜像内置 `elasticsearch` 用户（`user: "1000:0"`）；部署机需预授权数据目录属主：`chown -R 1000:0 <DOCKER_VOLUME_DIRECTORY>/es/data`。JVM 堆由 `JAVA_XMS`/`JAVA_XMX` 注入（默认 512m，应低于 `ELASTIC_MEM_LIMIT`）。
 - **Elasticsearch 安全**：`discovery.type=single-node`；`ELASTIC_PASSWORD` 为必填，从 `docker/.env` 读取，未设置时 compose 拒绝启动；x-pack security 已启用，但按要求关闭 HTTP/transport TLS（内网明文 HTTP）。
 - **RAG 可选组件**：etcd/MinIO/Milvus 属于 `rag` profile，默认 `up -d` 不启动；使用 `docker compose -f docker-compose-data.yml --profile rag up -d` 启用。
-- **etcd**（`quay.io/coreos/etcd:v3.5.25`）：`x-etcd`，宿主机 `6779` → 容器 `2379`，数据在 `etcd/data`；开启 revision 自动压缩、4 GiB 后端配额；无认证/明文，仅在 `net-data` 内供 Milvus 使用，宿主机端口由防火墙限制。
+- **etcd**（`quay.io/coreos/etcd:v3.5.25`）：`x-etcd`，宿主机 `127.0.0.1:6779` → 容器 `2379`，数据在 `etcd/data`；开启 revision 自动压缩、4 GiB 后端配额；无认证/明文，仅在 `net-data` 内供 Milvus 使用，宿主机端口仅绑定回环。
 - **MinIO**（`milvusdb/minio:RELEASE.2024-12-18T13-15-44Z`）：`x-minio`，宿主机 `6000/6001` → 容器 `9000/9001`，数据在 `minio/data`；`MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` 必填，密码至少 8 位；healthcheck 使用 `mc ready local`；Milvus 通过 `MINIO_ACCESS_KEY_ID` / `MINIO_SECRET_ACCESS_KEY` 复用同一组凭据。
-- **Milvus**（`milvusdb/milvus:v3.0.7`）：`x-milvus` standalone，宿主机 `6530` → `19530`（gRPC），`6091` → `9091`（health/metrics），数据在 `milvus/data`；依赖 `x-etcd:2379` 和 `x-minio:9000`。`x-milvus-init` 一次性把数据目录 chown 到镜像内 `milvus` 用户；容器上限 `MILVUS_MEM_LIMIT` 默认 4g，应按宿主机内存调整。认证/RBAC 由 `MILVUS_SECURITY_AUTHORIZATIONENABLED` 控制（默认 `true`），首次启动使用 `MILVUS_ROOT_PASSWORD` 初始化 root 密码。
+- **Milvus**（`milvusdb/milvus:v3.0.7`）：`x-milvus` standalone，宿主机 `6530` → `19530`（gRPC），`127.0.0.1:6091` → `9091`（health/metrics，仅回环），数据在 `milvus/data`；依赖 `x-etcd:2379` 和 `x-minio:9000`。`x-milvus-init` 一次性把数据目录 chown 到镜像内 `milvus` 用户；容器上限 `MILVUS_MEM_LIMIT` 默认 4g，应按宿主机内存调整。认证/RBAC 由 `MILVUS_SECURITY_AUTHORIZATIONENABLED` 控制（默认 `true`），首次启动使用 `MILVUS_ROOT_PASSWORD` 初始化 root 密码。
 - **Termix**（`termixssh/termix:26.10.6`，按官网安装文档更新）是 Web 终端前端，`guacd 1.6.0` 提供 RDP/VNC 网关，termix 通过服务名 `x-guacd:4822` 访问 guacd。默认使用 SQLite，无需额外配置即可启动；启用 MySQL 时在 `docker/.env` 设置 `TERMIX_DB_DIALECT=mysql`、`TERMIX_DB_URL=mysql://termix:<url-encoded-password>@host.docker.internal:6306/termix_data?ssl=false`（URL 中密码需 URL 编码；`ssl=false` 显式关闭 TLS）、`TERMIX_DB_POOL_MAX=10`，compose 映射为 `DATABASE_*`，并通过 `extra_hosts: host-gateway` 跨 stack 访问；需先启动 data stack 并预先创建 `termix_data` 库/用户。`/app/data` 卷在两种模式下都保留（密钥、插件、上传文件），MySQL 模式备份需同时覆盖 `termix_data` 库和该目录。
 
 ### New API
