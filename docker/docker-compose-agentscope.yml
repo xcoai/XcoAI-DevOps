@@ -1,0 +1,183 @@
+# AgentScope Service 独立 stack（官方 v2.1.0-BETA1 拓扑）
+# 官方版本依赖 PostgreSQL 17；MySQL/Redis 不参与本服务。
+# 镜像无法匿名从 ghcr.io 拉取，使用镜像站：
+#   cd docker
+#   MIRROR=ghcr.nju.edu.cn ./agentscope/install.sh pull
+#   MIRROR=ghcr.nju.edu.cn ./agentscope/install.sh up
+# 变量由 install.sh 生成/维护在 docker/.env，详细说明见 agentscope/Readme.md。
+name: x-agentscope
+
+x-agentscope-env: &agentscope-env
+  SPRING_PROFILES_ACTIVE: jdbc
+  BUILDER_SEED_USERS: "false"
+  BUILDER_DB_URL: jdbc:postgresql://db:5432/${AGENTSCOPE_POSTGRES_DB:-agentscope}?currentSchema=dp
+  BUILDER_DB_USER: agentscope
+  BUILDER_DB_PASSWORD: "${AGENTSCOPE_POSTGRES_PASSWORD:?AGENTSCOPE_POSTGRES_PASSWORD must be set in docker/.env}"
+  BUILDER_JWT_SECRET: "${AGENTSCOPE_JWT_SECRET:?AGENTSCOPE_JWT_SECRET must be set in docker/.env}"
+  BUILDER_INTERNAL_TOKEN: "${AGENTSCOPE_INTERNAL_TOKEN:?AGENTSCOPE_INTERNAL_TOKEN must be set in docker/.env}"
+  BUILDER_VAULT_MASTER_KEY: "${AGENTSCOPE_VAULT_MASTER_KEY:?AGENTSCOPE_VAULT_MASTER_KEY must be set in docker/.env}"
+  BUILDER_CONTROL_URL: http://control:8081
+  BUILDER_DATA_URL: http://data:8082
+  BUILDER_SCHEDULER_URL: http://scheduler:8083
+  BUILDER_WORKSPACE_ROOT: /data/workspaces
+  BUILDER_E2B_API_KEY: "${AGENTSCOPE_E2B_API_KEY:-}"
+  DASHSCOPE_API_KEY: "${AGENTSCOPE_DASHSCOPE_API_KEY:-}"
+  MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS: never
+  TZ: Asia/Shanghai
+
+x-java-health: &java-health
+  test: [CMD-SHELL, 'curl -fsS http://localhost:$${SERVER_PORT}/actuator/health >/dev/null']
+  interval: 10s
+  timeout: 5s
+  retries: 30
+  start_period: 60s
+
+services:
+  db:
+    container_name: x-agentscope-db
+    # 官方镜像通过 Docker Hub 获取；国内网络可覆盖 AGENTSCOPE_POSTGRES_IMAGE
+    image: "${AGENTSCOPE_POSTGRES_IMAGE:-postgres:17}"
+    restart: unless-stopped
+    mem_limit: "${AGENTSCOPE_DB_MEM_LIMIT:-512m}"
+    environment:
+      POSTGRES_DB: "${AGENTSCOPE_POSTGRES_DB:-agentscope}"
+      POSTGRES_USER: agentscope
+      POSTGRES_PASSWORD: "${AGENTSCOPE_POSTGRES_PASSWORD:?AGENTSCOPE_POSTGRES_PASSWORD must be set in docker/.env}"
+      TZ: Asia/Shanghai
+    volumes:
+      - postgres:/var/lib/postgresql/data
+      - ./agentscope/postgres-init.sql:/docker-entrypoint-initdb.d/01-schemas.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agentscope -d ${AGENTSCOPE_POSTGRES_DB:-agentscope}"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    logging:
+      driver: json-file
+      options:
+        max-size: "${LOG_MAX_SIZE:-50m}"
+        max-file: "${LOG_MAX_FILE:-3}"
+    networks:
+      - net-agentscope
+
+  control:
+    container_name: x-agentscope-control
+    image: "${AGENTSCOPE_IMAGE_REPOSITORY:-ghcr.nju.edu.cn/agentscope-ai}/as-controlplane:${AGENTSCOPE_SERVICE_VERSION:-2.1.0-BETA1}"
+    restart: unless-stopped
+    mem_limit: "${AGENTSCOPE_MEM_LIMIT:-768m}"
+    command: [--storage-driver=postgres]
+    environment:
+      CONTROL_PLANE_ENABLE_KUBERNETES: 'false'
+      CONTROL_PLANE_HTTP_BIND: ':8081'
+      CONTROL_PLANE_PRODUCT_DSN: "postgres://agentscope:${AGENTSCOPE_POSTGRES_PASSWORD}@db:5432/${AGENTSCOPE_POSTGRES_DB:-agentscope}?sslmode=disable"
+      CONTROL_PLANE_STORAGE_DSN: "postgres://agentscope:${AGENTSCOPE_POSTGRES_PASSWORD}@db:5432/${AGENTSCOPE_POSTGRES_DB:-agentscope}?sslmode=disable&search_path=rt"
+      CONTROL_PLANE_SEED_USERS: 'false'
+      CONTROL_PLANE_BOOTSTRAP_ADMIN: "${AGENTSCOPE_BOOTSTRAP_ADMIN:-admin}"
+      CONTROL_PLANE_BOOTSTRAP_PASSWORD: "${AGENTSCOPE_BOOTSTRAP_PASSWORD:?AGENTSCOPE_BOOTSTRAP_PASSWORD must be set in docker/.env}"
+      CONTROL_PLANE_WORKSPACE_ROOT: /data/workspaces
+      CONTROL_PLANE_ARTIFACT_ROOT: /data/artifacts
+      BUILDER_JWT_SECRET: "${AGENTSCOPE_JWT_SECRET:?AGENTSCOPE_JWT_SECRET must be set in docker/.env}"
+      BUILDER_INTERNAL_TOKEN: "${AGENTSCOPE_INTERNAL_TOKEN:?AGENTSCOPE_INTERNAL_TOKEN must be set in docker/.env}"
+      BUILDER_VAULT_MASTER_KEY: "${AGENTSCOPE_VAULT_MASTER_KEY:?AGENTSCOPE_VAULT_MASTER_KEY must be set in docker/.env}"
+      BUILDER_DATA_URL: http://data:8082
+      BUILDER_OAUTH_PUBLIC_URL: "${AGENTSCOPE_PUBLIC_URL:-http://127.0.0.1:9970}"
+      BUILDER_ALLOW_LOCAL_ENVIRONMENT: "${AGENTSCOPE_ALLOW_LOCAL_ENVIRONMENT:-false}"
+      TZ: Asia/Shanghai
+    volumes:
+      - workspaces:/data/workspaces
+      - artifacts:/data/artifacts
+    healthcheck:
+      test: [CMD, /service-controlplane, --healthcheck]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    depends_on:
+      db:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: "${LOG_MAX_SIZE:-50m}"
+        max-file: "${LOG_MAX_FILE:-3}"
+    networks:
+      - net-agentscope
+
+  data:
+    container_name: x-agentscope-data
+    image: "${AGENTSCOPE_IMAGE_REPOSITORY:-ghcr.nju.edu.cn/agentscope-ai}/as-dataplane:${AGENTSCOPE_SERVICE_VERSION:-2.1.0-BETA1}"
+    restart: unless-stopped
+    mem_limit: "${AGENTSCOPE_MEM_LIMIT:-768m}"
+    environment:
+      <<: *agentscope-env
+      SERVER_PORT: 8082
+      BUILDER_DATAPLANE_PUBLIC_URL: http://data:8082
+    volumes:
+      - workspaces:/data/workspaces
+    healthcheck: *java-health
+    depends_on:
+      control:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: "${LOG_MAX_SIZE:-50m}"
+        max-file: "${LOG_MAX_FILE:-3}"
+    networks:
+      - net-agentscope
+
+  scheduler:
+    container_name: x-agentscope-scheduler
+    image: "${AGENTSCOPE_IMAGE_REPOSITORY:-ghcr.nju.edu.cn/agentscope-ai}/as-scheduler:${AGENTSCOPE_SERVICE_VERSION:-2.1.0-BETA1}"
+    restart: unless-stopped
+    mem_limit: "${AGENTSCOPE_MEM_LIMIT:-768m}"
+    environment:
+      <<: *agentscope-env
+      SERVER_PORT: 8083
+    volumes:
+      - workspaces:/data/workspaces
+    healthcheck: *java-health
+    depends_on:
+      data:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: "${LOG_MAX_SIZE:-50m}"
+        max-file: "${LOG_MAX_FILE:-3}"
+    networks:
+      - net-agentscope
+
+  gateway:
+    container_name: x-agentscope-gateway
+    image: "${AGENTSCOPE_IMAGE_REPOSITORY:-ghcr.nju.edu.cn/agentscope-ai}/as-gateway:${AGENTSCOPE_SERVICE_VERSION:-2.1.0-BETA1}"
+    restart: unless-stopped
+    mem_limit: "${AGENTSCOPE_MEM_LIMIT:-768m}"
+    environment:
+      SERVER_PORT: 8080
+      BUILDER_CONTROL_URL: http://control:8081
+      BUILDER_DATA_URL: http://data:8082
+      BUILDER_SCHEDULER_URL: http://scheduler:8083
+      MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS: never
+      TZ: Asia/Shanghai
+    ports:
+      - "${AGENTSCOPE_BIND_ADDRESS:-0.0.0.0}:${AGENTSCOPE_GATEWAY_PORT:-9970}:8080"
+    healthcheck: *java-health
+    depends_on:
+      scheduler:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: "${LOG_MAX_SIZE:-50m}"
+        max-file: "${LOG_MAX_FILE:-3}"
+    networks:
+      - net-agentscope
+
+volumes:
+  postgres:
+  workspaces:
+  artifacts:
+
+networks:
+  net-agentscope:
+    driver: bridge

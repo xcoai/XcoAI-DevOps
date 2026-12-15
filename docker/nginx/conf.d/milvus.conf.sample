@@ -1,0 +1,37 @@
+# Milvus gRPC 站点模板
+# 前置：data stack 已使用 --profile rag 启动 x-etcd / x-minio / x-milvus。
+# 复制为 milvus.conf 后按实际域名和证书路径修改。
+# milvus.xcoai.net:443 -> host.docker.internal:6530（Milvus gRPC）
+#
+# 客户端必须使用 TLS 连接该域名；Nginx 终结 TLS 后以明文 gRPC 转发到宿主机。
+# Milvus 认证由 MILVUS_SECURITY_AUTHORIZATIONENABLED 控制（默认 true）；开启时客户端需携带 token
+# （如 root:<password>），关闭时必须严格限制网络访问。gRPC 不使用 HTTP WAF 规则，
+# 本模板未 include waf_server。
+# 如需暴露 6091 health/metrics，请另建站点并限制来源 IP，不要与 gRPC 共用域名。
+
+server {
+    listen 80;
+    server_name milvus.xcoai.net;
+    rewrite ^ https://$server_name$request_uri? permanent;
+}
+
+server {
+    listen                     443 ssl;
+    http2                      on;
+    server_name                milvus.xcoai.net;
+    ssl_certificate            /etc/nginx/ssl/xcoai.net/fullchain.pem;
+    ssl_certificate_key        /etc/nginx/ssl/xcoai.net/privkey.pem;
+    ssl_trusted_certificate    /etc/nginx/ssl/xcoai.net/chain.pem;
+    include                    /etc/nginx/conf.d/conf_ssl;
+
+    location / {
+        grpc_pass grpc://host.docker.internal:6530;
+        grpc_set_header Host $http_host;
+        grpc_set_header X-Real-IP $remote_addr;
+        grpc_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        grpc_set_header X-Forwarded-Proto $scheme;
+        grpc_read_timeout 3600s;
+        grpc_send_timeout 3600s;
+        grpc_socket_keepalive on;
+    }
+}

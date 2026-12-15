@@ -1,6 +1,6 @@
 # 部署操作
 
-以下命令均在仓库的 `docker/` 目录执行（示例路径 `/opt/ai/XcoAI-DevOps/docker`，以实际部署路径为准）。四套 stack 相互独立，可单独启停。
+以下命令均在仓库的 `docker/` 目录执行（示例路径 `/opt/ai/XcoAI-DevOps/docker`，以实际部署路径为准）。五套 stack 相互独立，可单独启停；AgentScope 为可选 stack。
 
 ## 首次准备
 
@@ -11,6 +11,9 @@
    cp nginx/conf.d/default.conf.sample nginx/conf.d/default.conf
    cp nginx/conf.d/termix.conf.sample  nginx/conf.d/termix.conf
    cp nginx/conf.d/router.conf.sample  nginx/conf.d/router.conf
+   cp nginx/conf.d/agentscope.conf.sample nginx/conf.d/agentscope.conf   # 部署 AgentScope 时使用
+   cp nginx/conf.d/minio.conf.sample nginx/conf.d/minio.conf             # 对外提供 MinIO S3/控制台时使用
+   cp nginx/conf.d/milvus.conf.sample nginx/conf.d/milvus.conf           # 对外提供 Milvus gRPC 时使用
    ```
 
 3. 准备 nginx 挂载目录（均不入库）：
@@ -35,9 +38,17 @@
 ## 启动与停止
 
 ```bash
-# data stack：MySQL / Redis / Elasticsearch
+# data stack：默认启动 MySQL / Redis / Elasticsearch
 docker compose -f docker-compose-data.yml up -d
+
+# 需要 RAG 存储时追加 etcd / MinIO / Milvus
+docker compose -f docker-compose-data.yml --profile rag up -d
+
 docker compose -f docker-compose-data.yml down
+# 停止整个 data stack（含 RAG）：docker compose -f docker-compose-data.yml --profile rag down
+
+# 只停止 RAG 服务，保留 MySQL / Redis / Elasticsearch
+docker compose -f docker-compose-data.yml --profile rag stop x-etcd x-minio x-milvus
 
 # Termix：默认 SQLite；启用 MySQL 时先启动 data stack，并按 termix/Readme.md 建库
 docker compose -f docker-compose-termix.yml up -d
@@ -47,6 +58,11 @@ docker compose -f docker-compose-termix.yml down
 docker compose -f docker-compose-ai.yml up -d
 docker compose -f docker-compose-ai.yml down
 
+# AgentScope（可选）：自带 PostgreSQL 17；先拉取镜像再启动
+MIRROR=ghcr.nju.edu.cn ./agentscope/install.sh pull
+MIRROR=ghcr.nju.edu.cn ./agentscope/install.sh up
+./agentscope/install.sh down
+
 # Web：Nginx
 docker compose -f docker-compose-web.yml up -d
 docker compose -f docker-compose-web.yml down
@@ -54,20 +70,30 @@ docker compose -f docker-compose-web.yml down
 
 旧版 Compose 将 `docker compose` 替换为 `docker-compose`。
 
+etcd / MinIO / Milvus 属于 `rag` profile，默认 `up -d` 不会启动；已在运行的 RAG 容器也不会被普通 `up -d` 停止，需要显式 `stop`。
+
 ## 验证
 
 ```bash
 docker compose -f docker-compose-data.yml config
+docker compose -f docker-compose-data.yml --profile rag config
 docker compose -f docker-compose-termix.yml config
 docker compose -f docker-compose-ai.yml config
 docker compose -f docker-compose-web.yml config
+./agentscope/install.sh config
 
 docker exec x-nginx nginx -t
 docker exec x-nginx nginx -s reload
 docker ps
 docker logs --tail=100 x-nginx
 docker logs --tail=100 x-new-api                         # new-api 启动 / SQL_DSN、Redis 连接错误
+docker exec x-etcd etcdctl endpoint health
+docker exec x-minio mc ready local
+docker exec x-milvus curl -fsS http://127.0.0.1:9091/healthz
+./agentscope/install.sh status
+curl -fsS http://127.0.0.1:9970/actuator/health
 ```
 
 - Nginx 配置为只读挂载，修改后先执行 `nginx -t`，再执行 `nginx -s reload`，无需重启容器。
-- Nginx 通过 `host.docker.internal` 访问宿主机后端 `:8080`、Termix `:9980` 和 new-api `:9960`；该地址由 compose 的 `extra_hosts` 注入。
+- Nginx 通过 `host.docker.internal` 访问宿主机后端 `:8080`、Termix `:9980`、new-api `:9960` 和 AgentScope `:9970`；该地址由 compose 的 `extra_hosts` 注入。
+- AgentScope 的详细安装、镜像站和 `AGENTSCOPE_PUBLIC_URL` 配置见 `agentscope/Readme.md`。

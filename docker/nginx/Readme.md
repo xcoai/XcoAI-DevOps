@@ -12,7 +12,7 @@
   - `nginx/upload/` → `/usr/share/nginx/upload/`（只读）
   - `nginx/logs/` → `/var/log/nginx/`
 
-Nginx 通过 `host.docker.internal` 访问宿主机上的后端 `:8080`、Termix `:9980` 和 new-api `:9960`；该地址由 compose 的 `extra_hosts` 注入。
+Nginx 通过 `host.docker.internal` 访问宿主机上的后端 `:8080`、Termix `:9980`、new-api `:9960` 和 AgentScope `:9970`；该地址由 compose 的 `extra_hosts` 注入。
 
 ## 配置分层
 
@@ -35,11 +35,17 @@ Nginx 通过 `host.docker.internal` 访问宿主机上的后端 `:8080`、Termix
 cp nginx/conf.d/default.conf.sample nginx/conf.d/default.conf
 cp nginx/conf.d/termix.conf.sample  nginx/conf.d/termix.conf
 cp nginx/conf.d/router.conf.sample  nginx/conf.d/router.conf
+cp nginx/conf.d/agentscope.conf.sample nginx/conf.d/agentscope.conf
+cp nginx/conf.d/minio.conf.sample nginx/conf.d/minio.conf
+cp nginx/conf.d/milvus.conf.sample nginx/conf.d/milvus.conf
 ```
 
 - `default.conf.sample`：示例站点，绑定 `www.xxx.net`，静态根为 `site/xcloud`，API 反代宿主机 `:8080`。
 - `termix.conf.sample`：绑定 `remote.xcoai.net`，反代 Termix `:9980`，使用 `waf_server_lite`。
 - `router.conf.sample`：部署 new-api 时使用，绑定 `router.xcoai.net`，反代 new-api `:9960`，使用 `waf_server`；API 路径使用 `req_api` 限流。
+- `agentscope.conf.sample`：部署 AgentScope 时使用，绑定 `agentscope.xcoai.net`，反代宿主机 `:9970`，使用 `waf_server_lite`；已按 SSE 要求关闭代理缓冲。
+- `minio.conf.sample`：MinIO S3 API（`s3.xcoai.net` → `:6000`）与控制台（`minio.xcoai.net` → `:6001`）；需先启用 data stack 的 `rag` profile；S3 站点关闭请求体限制和代理缓冲，Host 透传以保证 SigV4 预签名校验。
+- `milvus.conf.sample`：Milvus gRPC（`milvus.xcoai.net` → `:6530`），需先启用 data stack 的 `rag` profile；客户端需使用 TLS，并在 `MILVUS_SECURITY_AUTHORIZATIONENABLED=true` 时携带认证 token；gRPC 不经过 HTTP WAF，仍需仅在受控网络或已配置 ACL 时暴露。
 - 修改域名、证书路径、证书目录和上游后再启动。
 - `conf_custom_header.sample` 为可选的部署级自定义层；需要覆盖默认响应头/代理头时复制为 `conf_custom_header`，并取消站点内的 include 注释。
 
