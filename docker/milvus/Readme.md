@@ -10,7 +10,7 @@
 
 ## 依赖
 
-- etcd：`x-etcd:2379`
+- etcd：`x-etcd:2379`；认证用户 `root`，密码来自 `ETCD_ROOT_PASSWORD`（首次需执行 `./etcd/init-auth.sh`）
 - MinIO：`x-minio:9000`
 - MinIO 凭据：`MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD`，映射为 `MINIO_ACCESS_KEY_ID` / `MINIO_SECRET_ACCESS_KEY`
 - 不依赖 data stack 的 MySQL/Redis

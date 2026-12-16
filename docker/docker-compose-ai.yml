@@ -2,10 +2,13 @@
 # 启动前在 docker/.env 配置 NEWAPI_SQL_DSN、NEWAPI_SESSION_SECRET、NEWAPI_REDIS_CONN_STRING（必填）并先启动 data stack；
 # 生产经 Nginx HTTPS 部署时，再同时设置 NEWAPI_SESSION_COOKIE_SECURE=true 和 NEWAPI_SESSION_COOKIE_TRUSTED_URL。
 # 宿主机端口 9960 → 容器 3000；Nginx 反代复制 nginx/conf.d/router.conf.sample 为 router.conf 后按实际域名/证书调整。
+# 镜像版本集中定义，升级时只改这里
+x-new-api-image: &new-api-image calciumion/new-api:v1.0.0-rc.48
+
 services:
   x-new-api:
     container_name: x-new-api
-    image: calciumion/new-api:v1.0.0-rc.48
+    image: *new-api-image
     restart: unless-stopped
     # Go 服务上限，可按宿主机内存和实际负载覆盖
     mem_limit: "${NEWAPI_MEM_LIMIT:-512m}"

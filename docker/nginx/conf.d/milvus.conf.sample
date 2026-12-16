@@ -24,6 +24,9 @@ server {
     ssl_trusted_certificate    /etc/nginx/ssl/xcoai.net/chain.pem;
     include                    /etc/nginx/conf.d/conf_ssl;
 
+    # 演示环境统一 100m；生产按写入批量调整
+    client_max_body_size       100m;
+
     location / {
         grpc_pass grpc://host.docker.internal:6530;
         grpc_set_header Host $http_host;

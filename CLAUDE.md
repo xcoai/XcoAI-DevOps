@@ -16,6 +16,7 @@ cd docker
 # 启动 / 停止（五套 stack 互相独立，可单独启停，AgentScope 可选，建议按以下顺序）
 docker compose -f docker-compose-data.yml up -d             # x-mysql :6306 + x-redis :6379 + x-es :6200,6201（默认不含 RAG）
 docker compose -f docker-compose-data.yml --profile rag up -d # 追加 x-etcd / x-minio / x-milvus
+./etcd/init-auth.sh                                         # 首次启用 etcd root 认证
 docker compose -f docker-compose-data.yml --profile rag down  # 停止核心 + RAG
 # docker compose -f docker-compose-data.yml up -d x-mysql     # 只起单个服务
 docker compose -f docker-compose-termix.yml up -d           # x-termix :9980 + x-guacd :9922（默认 SQLite；启用 MySQL 时先启动 data stack）
@@ -56,7 +57,7 @@ docker exec x-nginx nginx -t                         # 改 nginx 配置后先测
 docker exec x-nginx nginx -s reload                  # 配置为只读挂载，刷新配置无需重启
 logrotate -d /etc/logrotate.d/x-nginx                # 宿主机 Nginx 文件日志轮转预演（需先按实际路径替换模板）
 docker exec x-redis sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli ping'  # PONG
-docker exec x-etcd etcdctl endpoint health           # etcd 健康检查
+docker inspect --format='{{.State.Health.Status}}' x-etcd  # etcd 健康检查
 docker exec x-minio mc ready local                  # MinIO 健康检查
 docker exec x-milvus curl -fsS http://127.0.0.1:9091/healthz  # Milvus 健康检查
 ./agentscope/install.sh status                       # AgentScope 容器状态
@@ -107,7 +108,7 @@ docker ps && docker logs --tail=100 x-nginx          # 健康状态 / 错误日�
 - **Elasticsearch 8.19.23**：数据卷挂到 `/usr/share/elasticsearch/data`（官方镜像默认数据目录）。因 9.x 存在 CVE-2026-51302 等漏洞，暂使用已修复的 8.19.x；当前数据目录为空，9.x 数据目录无法被 8.x 直接打开。Elasticsearch 8.x 不允许 root 启动，容器使用镜像内置 `elasticsearch` 用户（`user: "1000:0"`）；部署机需预授权数据目录属主：`chown -R 1000:0 <DOCKER_VOLUME_DIRECTORY>/es/data`。JVM 堆由 `JAVA_XMS`/`JAVA_XMX` 注入（默认 512m，应低于 `ELASTIC_MEM_LIMIT`）。
 - **Elasticsearch 安全**：`discovery.type=single-node`；`ELASTIC_PASSWORD` 为必填，从 `docker/.env` 读取，未设置时 compose 拒绝启动；x-pack security 已启用，但按要求关闭 HTTP/transport TLS（内网明文 HTTP）。
 - **RAG 可选组件**：etcd/MinIO/Milvus 属于 `rag` profile，默认 `up -d` 不启动；使用 `docker compose -f docker-compose-data.yml --profile rag up -d` 启用。
-- **etcd**（`quay.io/coreos/etcd:v3.5.25`）：`x-etcd`，宿主机 `127.0.0.1:6779` → 容器 `2379`，数据在 `etcd/data`；开启 revision 自动压缩、4 GiB 后端配额；无认证/明文，仅在 `net-data` 内供 Milvus 使用，宿主机端口仅绑定回环。
+- **etcd**（`quay.io/coreos/etcd:v3.5.25`）：`x-etcd`，宿主机 `127.0.0.1:6779` → 容器 `2379`，数据在 `etcd/data`；开启 revision 自动压缩、4 GiB 后端配额；首次执行 `./etcd/init-auth.sh` 创建 root 并启用认证（`ETCD_ROOT_PASSWORD`），TLS 未启用，仅在 `net-data` 内供 Milvus 使用，宿主机端口仅绑定回环。
 - **MinIO**（`milvusdb/minio:RELEASE.2024-12-18T13-15-44Z`）：`x-minio`，宿主机 `6000/6001` → 容器 `9000/9001`，数据在 `minio/data`；`MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` 必填，密码至少 8 位；healthcheck 使用 `mc ready local`；Milvus 通过 `MINIO_ACCESS_KEY_ID` / `MINIO_SECRET_ACCESS_KEY` 复用同一组凭据。
 - **Milvus**（`milvusdb/milvus:v3.0.7`）：`x-milvus` standalone，宿主机 `6530` → `19530`（gRPC），`127.0.0.1:6091` → `9091`（health/metrics，仅回环），数据在 `milvus/data`；依赖 `x-etcd:2379` 和 `x-minio:9000`。`x-milvus-init` 一次性把数据目录 chown 到镜像内 `milvus` 用户；容器上限 `MILVUS_MEM_LIMIT` 默认 4g，应按宿主机内存调整。认证/RBAC 由 `MILVUS_SECURITY_AUTHORIZATIONENABLED` 控制（默认 `true`），首次启动使用 `MILVUS_ROOT_PASSWORD` 初始化 root 密码。
 - **Termix**（`termixssh/termix:26.10.6`，按官网安装文档更新）是 Web 终端前端，`guacd 1.6.0` 提供 RDP/VNC 网关，termix 通过服务名 `x-guacd:4822` 访问 guacd。默认使用 SQLite，无需额外配置即可启动；启用 MySQL 时在 `docker/.env` 设置 `TERMIX_DB_DIALECT=mysql`、`TERMIX_DB_URL=mysql://termix:<url-encoded-password>@host.docker.internal:6306/termix_data?ssl=false`（URL 中密码需 URL 编码；`ssl=false` 显式关闭 TLS）、`TERMIX_DB_POOL_MAX=10`，compose 映射为 `DATABASE_*`，并通过 `extra_hosts: host-gateway` 跨 stack 访问；需先启动 data stack 并预先创建 `termix_data` 库/用户。`/app/data` 卷在两种模式下都保留（密钥、插件、上传文件），MySQL 模式备份需同时覆盖 `termix_data` 库和该目录。
@@ -134,6 +135,7 @@ docker ps && docker logs --tail=100 x-nginx          # 健康状态 / 错误日�
 - 容器名 `x-` 前缀，网络名 `net-` 前缀，每个 stack 独立 bridge 网络。
 - 对外端口刻意错开默认值：MySQL 6306、ES 6200/6201、Termix 9980、New API 9960、AgentScope 9970。
 - 卷路径统一 `${DOCKER_VOLUME_DIRECTORY:-.}/<组件>/<子目录>`，配置与数据目录同名放在组件子目录下；AgentScope 容器以 UID 65532 运行，使用命名卷避免宿主机目录权限问题。
+- 镜像版本在每个 compose 文件顶部用 `x-*-image` YAML 锚点集中定义，升级版本时优先修改锚点；AgentScope 也可通过 `AGENTSCOPE_*` 环境变量覆盖。
 - `.gitignore` 忽略 `.DS_Store`、`data/`、`logs/`、`bak/`、`ssl/`、`site/`、`upload/`、`.workbuddy/`、`docker/.env`、`docker/nginx/conf.d/conf_custom_header`；注意别把私钥或大文件提交进去。
 - 配置注释按现有风格用中文，踩坑说明写在文件头（`conf_limit`、`waf_maps` 是范例），改规则时同步更新。
 - 所有容器统一使用 `restart: unless-stopped`，并配置 `mem_limit` 与 json-file 日志轮转；内存和日志参数可通过 `docker/.env` 覆盖（数据 stack：`MYSQL_MEM_LIMIT`、`REDIS_MEM_LIMIT`、`REDIS_MAXMEMORY`、`ELASTIC_MEM_LIMIT`、`JAVA_XMS`、`JAVA_XMX`、`ETCD_MEM_LIMIT`、`MINIO_MEM_LIMIT`、`MILVUS_MEM_LIMIT`、`MILVUS_INIT_MEM_LIMIT`；应用 stack：`TERMIX_MEM_LIMIT`、`GUACD_MEM_LIMIT`、`NEWAPI_MEM_LIMIT`、`NGINX_MEM_LIMIT`、`AGENTSCOPE_MEM_LIMIT`、`AGENTSCOPE_DB_MEM_LIMIT`；日志统一 `LOG_MAX_SIZE`、`LOG_MAX_FILE`），未设置时使用各 compose 的默认值。`JAVA_XMS`/`JAVA_XMX` 当前用于 x-es，堆应低于 `ELASTIC_MEM_LIMIT`；`REDIS_MAXMEMORY` 应低于 `REDIS_MEM_LIMIT`。ES 健康检查通过本地 HTTP 和 `elastic` 用户认证。Termix 可选 MySQL 配置通过 `TERMIX_DB_DIALECT`、`TERMIX_DB_URL`、`TERMIX_DB_POOL_MAX` 注入，留空时使用 SQLite。Nginx 的 `access.log`/`error.log`/`waf.log` 为宿主机挂载文件，需另行配置宿主机 logrotate（见 `docker/nginx/logrotate.sample`）。
@@ -150,7 +152,7 @@ docker ps && docker logs --tail=100 x-nginx          # 健康状态 / 错误日�
 - Redis 认证：`docker-compose-data.yml` 通过 `${REDIS_PASSWORD:?...}` 注入 `--requirepass`，未设置时 compose 拒绝启动；必须在 `docker/.env`（已 gitignore）或 secret 中配置。
 - MinIO 使用 `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD`（必填，密码至少 8 位）；Milvus 通过 `MINIO_ACCESS_KEY_ID` / `MINIO_SECRET_ACCESS_KEY` 复用同一组凭据。`.env` 已 gitignore，禁止提交或输出。
 - Milvus 认证由 `MILVUS_SECURITY_AUTHORIZATIONENABLED` 控制（默认 `true`），`MILVUS_ROOT_PASSWORD` 只在首次启动创建 root 密码时生效；修改 `.env` 不会自动更新已有 root 密码，需通过 Milvus SDK 的密码更新接口（pymilvus `MilvusClient.update_password`）轮换。
-- etcd 未启用认证和 TLS，仅限 `net-data` 内使用；宿主机 `6779` 由防火墙限制，不要对公网开放。
+- etcd 已启用 root 认证（`ETCD_ROOT_PASSWORD`，由 `./etcd/init-auth.sh` 首次创建），但未启用 TLS；仅限 `net-data` 内使用，宿主机 `6779` 仅回环，不要对公网开放。
 - Termix 默认 SQLite；启用 MySQL 时需在 `docker/.env` 配置 `TERMIX_DB_DIALECT`/`TERMIX_DB_URL`/`TERMIX_DB_POOL_MAX`，并预先在 MySQL 创建 `termix_data` 库/用户。`TERMIX_DB_URL` 含密码（需 URL 编码）并使用 `ssl=false` 明文连接；仅限内网，跨不可信网络须启用 TLS。`.env` 已 gitignore，禁止提交或输出。
 - New API 使用 `NEWAPI_SQL_DSN`（含密码，Go DSN）、`NEWAPI_SESSION_SECRET`、`NEWAPI_REDIS_CONN_STRING`（含密码，需 URL 编码），以及可选的 `NEWAPI_SESSION_COOKIE_SECURE` / `NEWAPI_SESSION_COOKIE_TRUSTED_URL`；`.env` 已 gitignore，禁止提交或输出。MySQL DSN 与 Redis URL 均为明文连接，仅限内网，跨不可信网络须启用 TLS。
 - AgentScope 镜像无法匿名从 `ghcr.io` 拉取，需通过镜像站或 registry 凭据；不要把 registry token 写入 `.env` 或提交。`AGENTSCOPE_POSTGRES_PASSWORD` 必须 URL-safe（会拼入 PostgreSQL DSN），`AGENTSCOPE_JWT_SECRET` / `AGENTSCOPE_INTERNAL_TOKEN` / `AGENTSCOPE_VAULT_MASTER_KEY` 至少 32 字符，`AGENTSCOPE_VAULT_MASTER_KEY` 必须与数据卷一起保留。经 HTTPS 访问时 `AGENTSCOPE_PUBLIC_URL` 必须与浏览器实际 Origin 完全一致。

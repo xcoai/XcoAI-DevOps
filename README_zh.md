@@ -98,6 +98,7 @@ MIRROR=ghcr.nju.edu.cn ./agentscope/install.sh up
 | `REDIS_PASSWORD` | Redis 密码 |
 | `ELASTIC_PASSWORD` | Elasticsearch `elastic` 用户密码 |
 | `MINIO_ROOT_USER`、`MINIO_ROOT_PASSWORD` | MinIO 根凭据（必填；密码至少 8 位） |
+| `ETCD_ROOT_PASSWORD` | etcd root 密码（必填；`./etcd/init-auth.sh` 首次创建并启用认证） |
 | `MILVUS_SECURITY_AUTHORIZATIONENABLED` | Milvus 认证/RBAC 开关（默认 `true`） |
 | `MILVUS_ROOT_PASSWORD` | Milvus 认证开启后的初始 root 密码（必填，首次启动生效） |
 | `MYSQL_MEM_LIMIT`、`REDIS_MEM_LIMIT`、`ELASTIC_MEM_LIMIT`、`ETCD_MEM_LIMIT`、`MINIO_MEM_LIMIT`、`MILVUS_MEM_LIMIT`、`MILVUS_INIT_MEM_LIMIT` | 数据 stack 容器内存上限 |

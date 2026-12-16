@@ -13,17 +13,22 @@
 - 自动压缩：`revision` 模式，保留 1000 个 revision
 - 后端配额：4 GiB
 - 快照阈值：50000
-- healthcheck：`etcdctl endpoint health`
+- 认证：root 用户，由 `./etcd/init-auth.sh` 创建并启用 `auth enable`
+- 凭据：`ETCD_ROOT_PASSWORD`（必填）；Milvus 通过 `ETCD_AUTH_USERNAME` / `ETCD_AUTH_PASSWORD` 复用
+- healthcheck：`etcdctl endpoint health`（通过 `ETCD_ROOT_PASSWORD` 认证）
 - 容器上限：`ETCD_MEM_LIMIT`，默认 512m
 
 ## 验证
 
 ```bash
-docker exec x-etcd etcdctl endpoint health
-docker exec x-etcd etcdctl member list
+./etcd/init-auth.sh    # 幂等；未启用时创建 root 并开启认证
+docker inspect --format='{{.State.Health.Status}}' x-etcd
 ```
+
+首次启用认证时，如果 `x-milvus` 已经运行，执行后重启一次 `x-milvus`，使客户端重新建立认证连接。
 
 ## 安全与备份
 
-- 同一 `net-data` 容器使用 `x-etcd:2379`；宿主机进程使用 `127.0.0.1:6779`；其他 stack 的容器需增加 `extra_hosts` 后使用 `host.docker.internal:6779`。没有启用认证和 TLS，不要直接暴露到不可信网络。
+- 已启用 root 认证，但 TLS 仍未启用（内网明文）；不要直接暴露到不可信网络。
+- 同一 `net-data` 容器使用 `x-etcd:2379`；宿主机进程使用 `127.0.0.1:6779`；其他 stack 的容器需增加 `extra_hosts` 后使用 `host.docker.internal:6779`。
 - 数据随 Milvus 一起使用，迁移前同时备份 `etcd/data`、`minio/data` 和 `milvus/data`；需要在线备份时使用 `etcdctl snapshot save`。

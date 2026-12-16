@@ -98,6 +98,7 @@ Runtime configuration belongs in `docker/.env`, which is gitignored. Do not comm
 | `REDIS_PASSWORD` | Redis password |
 | `ELASTIC_PASSWORD` | Elasticsearch `elastic` password |
 | `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD` | MinIO root credentials (required; password at least 8 characters) |
+| `ETCD_ROOT_PASSWORD` | etcd root password (required; `./etcd/init-auth.sh` creates the root user and enables authentication on first run) |
 | `MILVUS_SECURITY_AUTHORIZATIONENABLED` | Milvus authentication/RBAC switch (default `true`) |
 | `MILVUS_ROOT_PASSWORD` | Initial Milvus root password when authentication is enabled (required; applied on first start) |
 | `MYSQL_MEM_LIMIT`, `REDIS_MEM_LIMIT`, `ELASTIC_MEM_LIMIT`, `ETCD_MEM_LIMIT`, `MINIO_MEM_LIMIT`, `MILVUS_MEM_LIMIT`, `MILVUS_INIT_MEM_LIMIT` | Data stack container memory limits |

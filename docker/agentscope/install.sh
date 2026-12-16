@@ -93,6 +93,7 @@ init_env() {
   chmod 600 "$ENV_FILE"
 
   if [[ -n "${MIRROR:-}" ]]; then
+    [[ "$MIRROR" != *://* ]] || die "MIRROR must be a registry host/path without URL scheme"
     if [[ "$MIRROR" == */* ]]; then
       export AGENTSCOPE_IMAGE_REPOSITORY="${MIRROR%/}"
     else

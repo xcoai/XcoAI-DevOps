@@ -8,4 +8,6 @@ site/
 upload/
 .workbuddy/
 docker/.env
+docker/.env.??????
+docker/.env.value.??????
 docker/nginx/conf.d/conf_custom_header

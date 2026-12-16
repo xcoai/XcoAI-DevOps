@@ -1,9 +1,15 @@
+# 镜像版本集中定义，升级时只改这里
+x-mysql-image: &mysql-image mysql:8.4.13
+x-redis-image: &redis-image redis:8.8.4
+x-es-image: &es-image elasticsearch:8.19.23
+x-etcd-image: &etcd-image quay.io/coreos/etcd:v3.5.25
+x-minio-image: &minio-image milvusdb/minio:RELEASE.2024-12-18T13-15-44Z
 x-milvus-image: &milvus-image milvusdb/milvus:v3.0.7
 
 services:
   x-mysql:
     container_name: x-mysql
-    image: mysql:8.4.13
+    image: *mysql-image
     restart: unless-stopped
     # 默认预留 buffer pool 512m 及连接/临时内存开销，可按机器覆盖
     mem_limit: "${MYSQL_MEM_LIMIT:-1g}"
@@ -33,7 +39,7 @@ services:
 
   x-redis:
     container_name: x-redis
-    image: redis:8.8.4
+    image: *redis-image
     restart: unless-stopped
     # 容器上限应高于 Redis maxmemory，给客户端缓冲、RDB COW 和内存碎片留余量
     mem_limit: "${REDIS_MEM_LIMIT:-768m}"
@@ -63,7 +69,7 @@ services:
   x-es:
     container_name: x-es
     # 9.x 存在 CVE-2026-51302 等漏洞，暂用已修复的 8.19.x；数据目录为空，可安全降级
-    image: elasticsearch:8.19.23
+    image: *es-image
     restart: unless-stopped
     # 默认覆盖堆及堆外开销，可按机器覆盖
     mem_limit: "${ELASTIC_MEM_LIMIT:-1g}"
@@ -105,7 +111,7 @@ services:
   x-etcd:
     container_name: x-etcd
     profiles: ["rag"]
-    image: quay.io/coreos/etcd:v3.5.25
+    image: *etcd-image
     ports:
       # 仅宿主机本地调试；Milvus 通过 net-data 内部 x-etcd:2379 访问
       - "127.0.0.1:6779:2379"
@@ -114,12 +120,13 @@ services:
       ETCD_AUTO_COMPACTION_RETENTION: "1000"
       ETCD_QUOTA_BACKEND_BYTES: "4294967296"
       ETCD_SNAPSHOT_COUNT: "50000"
+      ETCD_ROOT_PASSWORD: "${ETCD_ROOT_PASSWORD:?ETCD_ROOT_PASSWORD must be set in docker/.env}"
       TZ: Asia/Shanghai
     volumes:
       - ${DOCKER_VOLUME_DIRECTORY:-.}/etcd/data:/etcd
     command: etcd -advertise-client-urls=http://x-etcd:2379 -listen-client-urls http://0.0.0.0:2379 --data-dir /etcd
     healthcheck:
-      test: ["CMD", "etcdctl", "endpoint", "health"]
+      test: ["CMD-SHELL", 'ETCDCTL_USER=root ETCDCTL_PASSWORD="$$ETCD_ROOT_PASSWORD" etcdctl endpoint health']
       start_period: 10s
       interval: 30s
       timeout: 20s
@@ -137,7 +144,7 @@ services:
   x-minio:
     container_name: x-minio
     profiles: ["rag"]
-    image: milvusdb/minio:RELEASE.2024-12-18T13-15-44Z
+    image: *minio-image
     ports:
       # Nginx 通过 host.docker.internal 访问，MinIO 自身启用认证；外部由防火墙限制
       - "6000:9000"
@@ -207,6 +214,9 @@ services:
       - "127.0.0.1:6091:9091"
     environment:
       ETCD_ENDPOINTS: x-etcd:2379
+      ETCD_AUTH_ENABLED: "true"
+      ETCD_AUTH_USERNAME: root
+      ETCD_AUTH_PASSWORD: "${ETCD_ROOT_PASSWORD:?ETCD_ROOT_PASSWORD must be set in docker/.env}"
       MINIO_ADDRESS: x-minio:9000
       MINIO_REGION: us-east-1
       MINIO_ACCESS_KEY_ID: "${MINIO_ROOT_USER:?MINIO_ROOT_USER must be set in docker/.env}"

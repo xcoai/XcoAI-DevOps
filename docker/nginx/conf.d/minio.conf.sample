@@ -4,7 +4,7 @@
 # S3 API:  s3.xcoai.net    -> host.docker.internal:6000
 # 控制台:  minio.xcoai.net -> host.docker.internal:6001
 #
-# 对象上传可能很大，S3 站点关闭请求体上限和代理缓冲；
+# 演示环境 S3/控制台按 100m 请求体上限，生产按对象大小调整；
 # Host 必须透传原始 $http_host，否则 S3 SigV4 预签名可能校验失败。
 # 若控制台登录后跳转地址异常，可在 MinIO 服务增加
 # MINIO_BROWSER_REDIRECT_URL=https://minio.xcoai.net 并重建容器。
@@ -31,7 +31,8 @@ server {
     include                    /etc/nginx/conf.d/conf_ssl;
     include                    /etc/nginx/conf.d/waf_server_lite;
 
-    client_max_body_size       0;
+    # 演示环境统一 100m；生产按对象大小调整
+    client_max_body_size       100m;
     limit_req                  zone=req_site burst=60 nodelay;
     limit_conn                 conn_perip 50;
 
@@ -63,7 +64,8 @@ server {
     include                    /etc/nginx/conf.d/conf_ssl;
     include                    /etc/nginx/conf.d/waf_server_lite;
 
-    client_max_body_size       0;
+    # 演示环境统一 100m；生产按对象大小调整
+    client_max_body_size       100m;
     limit_req                  zone=req_site burst=60 nodelay;
     limit_conn                 conn_perip 50;
 

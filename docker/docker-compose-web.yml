@@ -1,7 +1,10 @@
+# 镜像版本集中定义，升级时只改这里
+x-nginx-image: &nginx-image nginx:1.31.8
+
 services:
   x-nginx:
     container_name: x-nginx
-    image: nginx:1.31.8
+    image: *nginx-image
     restart: unless-stopped
     # 反向代理上限，可按并发量和宿主机内存覆盖
     mem_limit: "${NGINX_MEM_LIMIT:-256m}"

@@ -14,6 +14,12 @@
 - 数据卷：`x-agentscope_postgres`、`x-agentscope_workspaces`、`x-agentscope_artifacts`
 - 该版本**只使用 PostgreSQL**；官方控制面不支持 MySQL，官方 Compose 也未使用 Redis。现有 MySQL/Redis 不参与本服务。
 
+## 前置条件
+
+- Docker Engine 20.10+、Docker Compose v2（需支持 `--wait-timeout` 和 `config --quiet`）
+- `openssl`（`install.sh init` 生成密钥）
+- 可访问镜像站或配置了 registry 凭据的 Docker 客户端
+
 ## 镜像来源
 
 > `agentscope-service-2.1.0-BETA1-compose.tar.gz` 只是 8KB 的 Compose/初始化配置包，**不包含镜像层**。四个镜像需要从 registry 或镜像站拉取。
@@ -52,6 +58,7 @@ cd docker
 - 自动在 `docker/.env` 中补充缺失变量，权限设为 `600`。
 - 首次运行自动生成 PostgreSQL 密码、JWT 密钥、内部令牌、Vault 主密钥和初始管理员密码。
 - 已存在的自定义值不会被覆盖；示例占位值 `123456` 会被替换为随机值。
+- 若不走 `install.sh` 而手工部署，必须自行替换 `.env.example` 中的 `123456`：JWT/内部令牌/Vault 至少 32 字符，bootstrap 密码 12–72 字节，PostgreSQL 密码需 URL-safe。
 - `MIRROR` 或 `AGENTSCOPE_IMAGE_REPOSITORY` 会同步写入 `.env`。
 - 不会自动删除数据卷；`down` 不加 `-v`。
 

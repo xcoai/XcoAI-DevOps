@@ -43,9 +43,13 @@ docker compose -f docker-compose-data.yml up -d
 
 # 需要 RAG 存储时追加 etcd / MinIO / Milvus
 docker compose -f docker-compose-data.yml --profile rag up -d
+# 首次启用 etcd 认证（重复执行安全；若 x-milvus 已运行，执行后重启 x-milvus）
+./etcd/init-auth.sh
 
+# 停止整个 data stack（含 RAG）
+docker compose -f docker-compose-data.yml --profile rag down
+# 只停核心服务
 docker compose -f docker-compose-data.yml down
-# 停止整个 data stack（含 RAG）：docker compose -f docker-compose-data.yml --profile rag down
 
 # 只停止 RAG 服务，保留 MySQL / Redis / Elasticsearch
 docker compose -f docker-compose-data.yml --profile rag stop x-etcd x-minio x-milvus
@@ -87,7 +91,7 @@ docker exec x-nginx nginx -s reload
 docker ps
 docker logs --tail=100 x-nginx
 docker logs --tail=100 x-new-api                         # new-api 启动 / SQL_DSN、Redis 连接错误
-docker exec x-etcd etcdctl endpoint health
+docker inspect --format='{{.State.Health.Status}}' x-etcd
 docker exec x-minio mc ready local
 docker exec x-milvus curl -fsS http://127.0.0.1:9091/healthz
 ./agentscope/install.sh status
