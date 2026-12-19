@@ -3,7 +3,7 @@
 # 生产经 Nginx HTTPS 部署时，再同时设置 NEWAPI_SESSION_COOKIE_SECURE=true 和 NEWAPI_SESSION_COOKIE_TRUSTED_URL。
 # 宿主机端口 9960 → 容器 3000；Nginx 反代复制 nginx/conf.d/router.conf.sample 为 router.conf 后按实际域名/证书调整。
 # 镜像版本集中定义，升级时只改这里
-x-new-api-image: &new-api-image calciumion/new-api:v1.0.0-rc.48
+x-new-api-image: &new-api-image calciumion/new-api:v1.0.0-rc.53
 
 services:
   x-new-api:
