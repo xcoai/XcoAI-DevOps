@@ -16,7 +16,7 @@ server {
     # include                    /etc/nginx/conf.d/conf_custom_header;
 
     limit_req                  zone=req_site burst=60 nodelay;
-    limit_conn                 conn_perip 50;
+    limit_conn                 conn_perip 120;
 
     # CORS 白名单：默认不放开跨域；按实际前端域名取消注释并修改正则
     # if ($http_origin ~* "^https://([a-z0-9-]+\.)?your-domain\.com$") {
@@ -28,7 +28,7 @@ server {
     }
 
     location ~ ^/(api|v1beta|v1|pg|kling|jimeng|mj)/ {
-        limit_req zone=req_api burst=20 nodelay;
+        limit_req zone=req_api burst=120 nodelay;
 
         # websocket
         proxy_http_version 1.1;
